@@ -3,7 +3,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from pathlib import Path
-import sqlite3, uuid, shutil, os
+import sqlite3, uuid, shutil, os, re
 from datetime import datetime, timezone
 
 # In the installed/frozen app, persist user data outside the executable bundle.
@@ -126,3 +126,101 @@ async def upload_document(project_id: str, file: UploadFile = File(...)):
         con.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)",
                     (ident,project_id,Path(file.filename).name,str(target),size,now()))
     return {"id":ident,"filename":Path(file.filename).name,"size_bytes":size,"storage":"local"}
+
+
+# --- Local document extraction (deterministic; no cloud/LLM calls) ---
+def extract_pdf_pages(path: Path):
+    try:
+        from pypdf import PdfReader
+    except Exception as e:
+        raise HTTPException(500, "PDF-модуль не установлен: " + str(e))
+    reader = PdfReader(str(path))
+    return [(i + 1, (page.extract_text() or "")) for i, page in enumerate(reader.pages)]
+
+def extract_office_text(path: Path):
+    ext = path.suffix.lower()
+    if ext == ".pptx":
+        from pptx import Presentation
+        prs = Presentation(str(path))
+        return [(i + 1, "\n".join(sh.text for sh in slide.shapes if getattr(sh, "has_text_frame", False)))
+                for i, slide in enumerate(prs.slides)]
+    if ext in (".xlsx", ".xls"):
+        if ext == ".xls":
+            return []
+        from openpyxl import load_workbook
+        wb = load_workbook(path, data_only=True, read_only=True)
+        out = []
+        for ws in wb.worksheets:
+            lines = []
+            for row in ws.iter_rows(values_only=True):
+                vals = [str(v) for v in row if v is not None]
+                if vals: lines.append(" | ".join(vals))
+            out.append((ws.title, "\n".join(lines)))
+        return out
+    if ext == ".csv":
+        return [(1, path.read_text(encoding="utf-8-sig", errors="replace"))]
+    return []
+
+METRICS = [
+    ("Чистая прибыль", r"(?:чистая прибыль|прибыль за период)", "млрд руб."),
+    ("ROE", r"(?:ROE|рентабельност[ьи] капитала)", "%"),
+    ("NIM", r"(?:NIM|чистая процентная маржа)", "%"),
+    ("CIR", r"(?:CIR|операционная эффективность)", "%"),
+    ("Операционные доходы до резервов", r"операционные доходы до формирования резервов", "млрд руб."),
+    ("Чистые процентные доходы до резервов", r"чистые процентные доходы до резервов", "млрд руб."),
+]
+def extract_metrics(pages, filename):
+    rows=[]
+    all_text="\n".join(t for _,t in pages)
+    # Explicitly identify the reporting perimeter; never silently map group data to listed bank.
+    perimeter = "Не определён"
+    if re.search(r"ООО\\s*[«\"]?МТС\\s*Финтех", all_text, re.I):
+        perimeter = "ООО «МТС Финтех» / группа"
+    elif re.search(r"ПАО\\s*[«\"]?МТС\\s*[-–]?Банк", all_text, re.I):
+        perimeter = "ПАО «МТС-Банк»"
+    for page_no, text in pages:
+        for metric, pattern, unit in METRICS:
+            for m in re.finditer(pattern + r".{0,100}?(-?\\d[\\d\\s]*(?:[,.]\\d+)?)", text, re.I | re.S):
+                raw = re.sub(r"\\s+", " ", m.group(1)).strip()
+                # Keep the exact printed number as text; do not infer units/periods.
+                evidence = re.sub(r"\\s+", " ", text[max(0,m.start()-45):m.end()+25]).strip()[:240]
+                rows.append({"metric":metric,"value":raw,"period":"","unit":unit,
+                             "page_number":page_no,"evidence":evidence,
+                             "confidence":"review","perimeter":perimeter})
+                break
+    return perimeter, rows
+
+@app.post("/documents/{document_id}/analyze")
+def analyze_document(document_id: str):
+    with connect() as con:
+        doc = con.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
+        if not doc: raise HTTPException(404, "Документ не найден")
+        path = Path(doc["stored_path"])
+        ext = path.suffix.lower()
+        try:
+            if ext == ".pdf":
+                pages = extract_pdf_pages(path)
+            else:
+                pages = extract_office_text(path)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(422, "Не удалось прочитать документ: " + str(e))
+        perimeter, extracted = extract_metrics(pages, doc["filename"])
+        con.execute("DELETE FROM extracted_values WHERE document_id=?", (document_id,))
+        for item in extracted:
+            con.execute("""INSERT INTO extracted_values
+                (id,document_id,metric,value,period,unit,page_number,evidence,confidence,created_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (str(uuid.uuid4()),document_id,item["metric"],item["value"],item["period"],
+                 item["unit"],item["page_number"],item["evidence"],item["confidence"],now()))
+    text_chars = sum(len(t) for _,t in pages)
+    return {"document_id":document_id,"filename":doc["filename"],"pages_read":len(pages),
+            "text_characters":text_chars,"perimeter":perimeter,"items_found":len(extracted),
+            "values":extracted,"note":"Черновое извлечение. Все значения требуют ручного подтверждения; изображённые таблицы и графики могут не распознаваться."}
+
+@app.get("/documents/{document_id}/extracted")
+def get_extracted(document_id: str):
+    with connect() as con:
+        rows=con.execute("SELECT * FROM extracted_values WHERE document_id=? ORDER BY page_number,id",(document_id,)).fetchall()
+        return [dict(r) for r in rows]
