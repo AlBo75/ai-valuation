@@ -46,6 +46,13 @@ def init_db():
           stored_path TEXT NOT NULL, size_bytes INTEGER NOT NULL, created_at TEXT NOT NULL,
           FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS extracted_values(
+          id TEXT PRIMARY KEY, document_id TEXT NOT NULL, metric TEXT NOT NULL,
+          value TEXT NOT NULL, period TEXT DEFAULT '', unit TEXT DEFAULT '',
+          page_number TEXT, evidence TEXT DEFAULT '', confidence TEXT DEFAULT 'review',
+          created_at TEXT NOT NULL,
+          FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE
+        );
         """)
 init_db()
 
@@ -180,10 +187,10 @@ def extract_metrics(pages, filename):
         perimeter = "ПАО «МТС-Банк»"
     for page_no, text in pages:
         for metric, pattern, unit in METRICS:
-            for m in re.finditer(pattern + r".{0,100}?(-?\\d[\\d\\s]*(?:[,.]\\d+)?)", text, re.I | re.S):
-                raw = re.sub(r"\\s+", " ", m.group(1)).strip()
+            for m in re.finditer(pattern + r".{0,100}?(-?\d[\d\s]*(?:[,.]\d+)?)", text, re.I | re.S):
+                raw = re.sub(r"\s+", " ", m.group(1)).strip()
                 # Keep the exact printed number as text; do not infer units/periods.
-                evidence = re.sub(r"\\s+", " ", text[max(0,m.start()-45):m.end()+25]).strip()[:240]
+                evidence = re.sub(r"\s+", " ", text[max(0,m.start()-45):m.end()+25]).strip()[:240]
                 rows.append({"metric":metric,"value":raw,"period":"","unit":unit,
                              "page_number":page_no,"evidence":evidence,
                              "confidence":"review","perimeter":perimeter})
