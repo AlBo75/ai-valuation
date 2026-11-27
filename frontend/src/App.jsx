@@ -5,7 +5,8 @@ const API="http://127.0.0.1:8765";
 async function req(path,opts={}){const r=await fetch(API+path,opts); if(!r.ok){let d=await r.json().catch(()=>({}));throw new Error(d.detail||"Ошибка запроса");} return r.json();}
 export default function App(){
  const [tab,setTab]=useState("projects"),[companies,setCompanies]=useState([]),[projects,setProjects]=useState([]),[health,setHealth]=useState(false),[selected,setSelected]=useState(""),[docs,setDocs]=useState([]),[query,setQuery]=useState(""),[error,setError]=useState("");
- const [analysis,setAnalysis]=useState(null),[analyzing,setAnalyzing]=useState("");\n const [companyForm,setCompanyForm]=useState({name:"",ticker:"",market:"MOEX"}),[projectName,setProjectName]=useState("");
+ const [analysis,setAnalysis]=useState(null),[analyzing,setAnalyzing]=useState("");
+ const [companyForm,setCompanyForm]=useState({name:"",ticker:"",market:"MOEX"}),[projectName,setProjectName]=useState("");
  async function load(){try{const [c,p,h]=await Promise.all([req("/companies"),req("/projects"),req("/health")]);setCompanies(c);setProjects(p);setHealth(h.status==="ok");setError("");}catch(e){setHealth(false);setError(e.message);}}
  useEffect(()=>{load();},[]);
  async function createCompany(e){e.preventDefault();try{await req("/companies",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(companyForm)});setCompanyForm({name:"",ticker:"",market:"MOEX"});await load();}catch(e){setError(e.message)}}
