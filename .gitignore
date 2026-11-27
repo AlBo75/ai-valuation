@@ -1,0 +1,9 @@
+.venv/
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/release/
+backend/build/
+backend/dist/
+__pycache__/
+data/
