@@ -1,0 +1,1 @@
+import { contextBridge } from "electron"; contextBridge.exposeInMainWorld("desktopInfo",{platform:process.platform,version:"0.1.0"});
