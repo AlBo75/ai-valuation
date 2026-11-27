@@ -10,7 +10,7 @@ py -3.11 -m venv .venv
 & "$Root\.venv\Scripts\python.exe" -m pip install --upgrade pip
 & "$Root\.venv\Scripts\python.exe" -m pip install -r backend\requirements.txt pyinstaller
 New-Item -ItemType Directory -Force -Path "$Root\backend\dist" | Out-Null
-& "$Root\.venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --name backend --distpath "$Root\backend\dist" --workpath "$Root\backend\build" --specpath "$Root\backend" --paths "$Root" --collect-all fastapi --collect-all starlette --collect-all uvicorn --collect-all multipart backend\launcher.py
+& "$Root\.venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --name backend --distpath "$Root\backend\dist" --workpath "$Root\backend\build" --specpath "$Root\backend" --paths "$Root" --collect-all fastapi --collect-all starlette --collect-all uvicorn --collect-all multipart --collect-all cryptography --collect-all cffi backend\launcher.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
 
 Set-Location "$Root\frontend"
