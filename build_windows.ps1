@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
 Write-Host "AI Valuation - Windows installer build" -ForegroundColor Cyan
@@ -9,7 +9,8 @@ if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { throw "Node.js/npm n
 py -3.11 -m venv .venv
 & "$Root\.venv\Scripts\python.exe" -m pip install --upgrade pip
 & "$Root\.venv\Scripts\python.exe" -m pip install -r backend\requirements.txt pyinstaller
-& "$Root\.venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --name backend --paths "$Root" --collect-all fastapi --collect-all starlette --collect-all uvicorn --collect-all multipart backend\launcher.py
+New-Item -ItemType Directory -Force -Path "$Root\backend\dist" | Out-Null
+& "$Root\.venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --name backend --distpath "$Root\backend\dist" --workpath "$Root\backend\build" --specpath "$Root\backend" --paths "$Root" --collect-all fastapi --collect-all starlette --collect-all uvicorn --collect-all multipart backend\launcher.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
 
 Set-Location "$Root\frontend"
